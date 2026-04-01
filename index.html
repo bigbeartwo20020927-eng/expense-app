@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>我的帳本</title>
+  <link rel="manifest" href="manifest.json" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #f5f5f0;
+      --surface: #ffffff;
+      --surface2: #f0efe9;
+      --text: #1a1a18;
+      --text2: #6b6b67;
+      --text3: #a0a09c;
+      --border: rgba(0,0,0,0.1);
+      --border2: rgba(0,0,0,0.18);
+      --green: #1D9E75;
+      --green-bg: #E1F5EE;
+      --green-dark: #0F6E56;
+      --red: #D85A30;
+      --red-bg: #FAECE7;
+      --red-dark: #993C1D;
+      --radius: 10px;
+      --radius-lg: 14px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1a1a18;
+        --surface: #252522;
+        --surface2: #2e2e2b;
+        --text: #f0efe9;
+        --text2: #a0a09c;
+        --text3: #6b6b67;
+        --border: rgba(255,255,255,0.1);
+        --border2: rgba(255,255,255,0.18);
+        --green-bg: #0d3d2c;
+        --red-bg: #3d1f10;
+      }
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .header {
+      background: var(--surface);
+      border-bottom: 0.5px solid var(--border);
+      padding: 1rem 1.25rem 0.875rem;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .header-top { display: flex; align-items: center; justify-content: space-between; }
+    .app-title { font-size: 18px; font-weight: 600; }
+    .month-nav { display: flex; align-items: center; gap: 8px; }
+    .month-nav button { background: none; border: none; font-size: 18px; cursor: pointer; color: var(--text2); padding: 2px 6px; border-radius: 6px; }
+    .month-nav button:hover { background: var(--surface2); }
+    .month-display { font-size: 14px; font-weight: 500; color: var(--text2); min-width: 80px; text-align: center; }
+
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      padding: 1rem 1.25rem;
+    }
+    .summary-card {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 0.75rem 0.875rem;
+      border: 0.5px solid var(--border);
+    }
+    .summary-card .lbl { font-size: 11px; color: var(--text3); margin-bottom: 3px; }
+    .summary-card .val { font-size: 17px; font-weight: 600; }
+    .val.green { color: var(--green); }
+    .val.red { color: var(--red); }
+
+    .add-btn-wrap { padding: 0 1.25rem 0.75rem; }
+    .add-btn {
+      width: 100%;
+      height: 44px;
+      background: var(--text);
+      color: var(--bg);
+      border: none;
+      border-radius: var(--radius);
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    .add-btn:hover { opacity: 0.85; }
+
+    .filter-bar {
+      display: flex;
+      gap: 6px;
+      padding: 0 1.25rem 1rem;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .filter-bar::-webkit-scrollbar { display: none; }
+    .f-btn {
+      padding: 5px 14px;
+      border-radius: 99px;
+      border: 0.5px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      color: var(--text2);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+    .f-btn.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+
+    .tx-list { padding: 0 1.25rem 6rem; display: flex; flex-direction: column; gap: 6px; }
+    .date-group { font-size: 12px; color: var(--text3); padding: 6px 0 2px; font-weight: 500; }
+    .tx-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--surface);
+      border: 0.5px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 0.75rem 1rem;
+    }
+    .tx-icon {
+      width: 38px; height: 38px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 17px; flex-shrink: 0;
+    }
+    .tx-icon.income { background: var(--green-bg); }
+    .tx-icon.expense { background: var(--red-bg); }
+    .tx-info { flex: 1; min-width: 0; }
+    .tx-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tx-cat { font-size: 12px; color: var(--text3); margin-top: 2px; }
+    .tx-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+    .tx-amount { font-size: 15px; font-weight: 600; white-space: nowrap; }
+    .tx-amount.income { color: var(--green); }
+    .tx-amount.expense { color: var(--red); }
+    .tx-del {
+      background: none; border: none; cursor: pointer;
+      color: var(--text3); font-size: 13px; padding: 2px 4px;
+      border-radius: 4px; transition: color 0.15s;
+    }
+    .tx-del:hover { color: var(--red); }
+
+    .empty { text-align: center; padding: 4rem 1rem; color: var(--text3); font-size: 14px; }
+
+    /* modal */
+    .modal-overlay {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.4);
+      z-index: 100;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+      padding: 1.25rem 1.25rem 2rem;
+      width: 100%;
+      max-width: 520px;
+      animation: slideUp 0.22s ease;
+    }
+    @keyframes slideUp { from { transform: translateY(40px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    .modal-title { font-size: 16px; font-weight: 600; margin-bottom: 1rem; }
+    .type-toggle { display: flex; gap: 6px; margin-bottom: 1rem; }
+    .type-btn {
+      flex: 1; height: 38px;
+      border-radius: var(--radius);
+      border: 0.5px solid var(--border2);
+      background: var(--surface2);
+      color: var(--text2);
+      font-size: 14px; font-weight: 500;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .type-btn.active-expense { background: var(--red-bg); border-color: var(--red); color: var(--red-dark); }
+    .type-btn.active-income { background: var(--green-bg); border-color: var(--green); color: var(--green-dark); }
+    .field { margin-bottom: 0.875rem; }
+    .field label { display: block; font-size: 12px; color: var(--text2); margin-bottom: 4px; }
+    .field input, .field select {
+      width: 100%; height: 42px;
+      padding: 0 12px;
+      border: 0.5px solid var(--border2);
+      border-radius: var(--radius);
+      background: var(--surface2);
+      color: var(--text);
+      font-size: 15px;
+      font-family: inherit;
+    }
+    .field input:focus, .field select:focus {
+      outline: none;
+      border-color: var(--green);
+      box-shadow: 0 0 0 3px rgba(29,158,117,0.12);
+    }
+    .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .modal-actions { display: flex; gap: 8px; margin-top: 1.25rem; }
+    .cancel-btn {
+      flex: 1; height: 44px;
+      border-radius: var(--radius);
+      border: 0.5px solid var(--border2);
+      background: var(--surface2);
+      color: var(--text2);
+      font-size: 15px; font-weight: 500;
+      cursor: pointer;
+    }
+    .confirm-btn {
+      flex: 2; height: 44px;
+      border-radius: var(--radius);
+      border: none;
+      font-size: 15px; font-weight: 600;
+      cursor: pointer; transition: opacity 0.15s;
+      color: white;
+    }
+    .confirm-btn:hover { opacity: 0.88; }
+    .confirm-btn.expense { background: var(--red); }
+    .confirm-btn.income { background: var(--green); }
+
+    .toast {
+      position: fixed; bottom: 5rem; left: 50%; transform: translateX(-50%);
+      background: var(--text); color: var(--bg);
+      padding: 8px 18px; border-radius: 99px;
+      font-size: 13px; font-weight: 500;
+      opacity: 0; transition: opacity 0.2s;
+      pointer-events: none; z-index: 200;
+      white-space: nowrap;
+    }
+    .toast.show { opacity: 1; }
+
+    .loading {
+      display: flex; align-items: center; justify-content: center;
+      padding: 3rem; color: var(--text3); font-size: 14px; gap: 8px;
+    }
+
+    @media (min-width: 768px) {
+      .app-wrap { max-width: 680px; margin: 0 auto; }
+      .modal-overlay { align-items: center; }
+      .modal { border-radius: var(--radius-lg); }
+    }
+  </style>
+</head>
+<body>
+<div class="app-wrap">
+  <div class="header">
+    <div class="header-top">
+      <div class="app-title">我的帳本</div>
+      <div class="month-nav">
+        <button onclick="changeMonth(-1)">‹</button>
+        <div class="month-display" id="month-display"></div>
+        <button onclick="changeMonth(1)">›</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="summary">
+    <div class="summary-card">
+      <div class="lbl">收入</div>
+      <div class="val green" id="sum-income">$0</div>
+    </div>
+    <div class="summary-card">
+      <div class="lbl">支出</div>
+      <div class="val red" id="sum-expense">$0</div>
+    </div>
+    <div class="summary-card">
+      <div class="lbl">結餘</div>
+      <div class="val" id="sum-balance">$0</div>
+    </div>
+  </div>
+
+  <div class="add-btn-wrap">
+    <button class="add-btn" onclick="openModal()">＋ 新增記錄</button>
+  </div>
+
+  <div class="filter-bar" id="filter-bar">
+    <button class="f-btn active" onclick="setFilter('all',this)">全部</button>
+    <button class="f-btn" onclick="setFilter('expense',this)">支出</button>
+    <button class="f-btn" onclick="setFilter('income',this)">收入</button>
+    <button class="f-btn" onclick="setFilter('飲食',this)">飲食</button>
+    <button class="f-btn" onclick="setFilter('交通',this)">交通</button>
+    <button class="f-btn" onclick="setFilter('購物',this)">購物</button>
+    <button class="f-btn" onclick="setFilter('娛樂',this)">娛樂</button>
+    <button class="f-btn" onclick="setFilter('薪資',this)">薪資</button>
+  </div>
+
+  <div class="tx-list" id="tx-list">
+    <div class="loading">載入中…</div>
+  </div>
+</div>
+
+<!-- 新增記錄 Modal -->
+<div class="modal-overlay" id="modal" onclick="closeModalOutside(event)">
+  <div class="modal">
+    <div class="modal-title">新增記錄</div>
+    <div class="type-toggle">
+      <button class="type-btn active-expense" id="btn-expense" onclick="setType('expense')">支出</button>
+      <button class="type-btn" id="btn-income" onclick="setType('income')">收入</button>
+    </div>
+    <div class="field">
+      <label>項目名稱</label>
+      <input type="text" id="m-name" placeholder="例：午餐、捷運票" maxlength="30" />
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>金額 (NT$)</label>
+        <input type="number" id="m-amount" placeholder="0" min="1" />
+      </div>
+      <div class="field">
+        <label>日期</label>
+        <input type="date" id="m-date" />
+      </div>
+    </div>
+    <div class="field">
+      <label>類別</label>
+      <select id="m-cat"></select>
+    </div>
+    <div class="field">
+      <label>備註（選填）</label>
+      <input type="text" id="m-note" placeholder="可以不填" maxlength="50" />
+    </div>
+    <div class="modal-actions">
+      <button class="cancel-btn" onclick="closeModal()">取消</button>
+      <button class="confirm-btn expense" id="confirm-btn" onclick="submitTx()">新增支出</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ============================
+// 🔧 請在這裡填入你的 Supabase 設定
+// ============================
+const SUPABASE_URL = 'https://kvkcnkqxyfnrkgxtsxnh.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_fX5Hu_8yO7aqiWqXqm7S7Q_ag-FFuGC';
+// ============================
+
+const { createClient } = supabase;
+const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const CATS = {
+  expense: ['飲食','交通','購物','娛樂','醫療','住房','學習','其他'],
+  income:  ['薪資','兼職','投資','禮金','其他']
+};
+const ICONS = {
+  '飲食':'🍜','交通':'🚌','購物':'🛍','娛樂':'🎮','醫療':'💊',
+  '住房':'🏠','學習':'📚','薪資':'💼','兼職':'💻','投資':'📈',
+  '禮金':'🎁','其他':'📌'
+};
+
+let txType = 'expense';
+let filterMode = 'all';
+let currentYear, currentMonth;
+let allTxs = [];
+
+function init() {
+  const now = new Date();
+  currentYear = now.getFullYear();
+  currentMonth = now.getMonth() + 1;
+  document.getElementById('m-date').value = now.toISOString().slice(0,10);
+  setType('expense');
+  updateMonthDisplay();
+  loadTxs();
+}
+
+function updateMonthDisplay() {
+  document.getElementById('month-display').textContent = `${currentYear}年${currentMonth}月`;
+}
+
+function changeMonth(dir) {
+  currentMonth += dir;
+  if (currentMonth > 12) { currentMonth = 1; currentYear++; }
+  if (currentMonth < 1) { currentMonth = 12; currentYear--; }
+  updateMonthDisplay();
+  renderList();
+}
+
+async function loadTxs() {
+  const { data, error } = await db
+    .from('transactions')
+    .select('*')
+    .order('date', { ascending: false })
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    document.getElementById('tx-list').innerHTML =
+      '<div class="empty">⚠️ 無法連線，請確認 Supabase 設定是否正確</div>';
+    return;
+  }
+  allTxs = data || [];
+  renderList();
+}
+
+function getFiltered() {
+  const ym = `${currentYear}-${String(currentMonth).padStart(2,'0')}`;
+  return allTxs.filter(t => {
+    if (!t.date.startsWith(ym)) return false;
+    if (filterMode === 'all') return true;
+    if (filterMode === 'expense' || filterMode === 'income') return t.type === filterMode;
+    return t.category === filterMode;
+  });
+}
+
+function fmt(n) { return 'NT$' + Math.round(n).toLocaleString(); }
+
+function renderList() {
+  const list = getFiltered();
+  const inc = list.filter(t=>t.type==='income').reduce((a,t)=>a+Number(t.amount),0);
+  const exp = list.filter(t=>t.type==='expense').reduce((a,t)=>a+Number(t.amount),0);
+  const bal = inc - exp;
+
+  document.getElementById('sum-income').textContent = fmt(inc);
+  document.getElementById('sum-expense').textContent = fmt(exp);
+  const balEl = document.getElementById('sum-balance');
+  balEl.textContent = (bal < 0 ? '-' : '') + fmt(Math.abs(bal));
+  balEl.className = 'val' + (bal < 0 ? ' red' : bal > 0 ? ' green' : '');
+
+  const el = document.getElementById('tx-list');
+  if (!list.length) { el.innerHTML = '<div class="empty">本月還沒有記錄</div>'; return; }
+
+  const groups = {};
+  list.forEach(t => {
+    if (!groups[t.date]) groups[t.date] = [];
+    groups[t.date].push(t);
+  });
+
+  el.innerHTML = Object.entries(groups).map(([date, txs]) => {
+    const d = new Date(date + 'T00:00:00');
+    const weekdays = ['日','一','二','三','四','五','六'];
+    const label = `${d.getMonth()+1}月${d.getDate()}日 (${weekdays[d.getDay()]})`;
+    return `<div class="date-group">${label}</div>` +
+      txs.map(t => `
+        <div class="tx-item">
+          <div class="tx-icon ${t.type}">${ICONS[t.category]||'📌'}</div>
+          <div class="tx-info">
+            <div class="tx-name">${t.name}</div>
+            <div class="tx-cat">${t.category}${t.note ? ' · ' + t.note : ''}</div>
+          </div>
+          <div class="tx-right">
+            <div class="tx-amount ${t.type}">${t.type==='income'?'+':'-'}${fmt(t.amount)}</div>
+            <button class="tx-del" onclick="deleteTx(${t.id})">刪除</button>
+          </div>
+        </div>`).join('');
+  }).join('');
+}
+
+function setType(t) {
+  txType = t;
+  document.getElementById('btn-expense').className = 'type-btn' + (t==='expense' ? ' active-expense' : '');
+  document.getElementById('btn-income').className = 'type-btn' + (t==='income' ? ' active-income' : '');
+  const sel = document.getElementById('m-cat');
+  sel.innerHTML = CATS[t].map(c => `<option>${c}</option>`).join('');
+  const btn = document.getElementById('confirm-btn');
+  btn.textContent = t === 'expense' ? '新增支出' : '新增收入';
+  btn.className = 'confirm-btn ' + t;
+}
+
+function setFilter(f, el) {
+  filterMode = f;
+  document.querySelectorAll('.f-btn').forEach(b => b.classList.remove('active'));
+  if (el) el.classList.add('active');
+  renderList();
+}
+
+function openModal() {
+  document.getElementById('modal').classList.add('open');
+  setTimeout(() => document.getElementById('m-name').focus(), 100);
+}
+function closeModal() { document.getElementById('modal').classList.remove('open'); }
+function closeModalOutside(e) { if (e.target === document.getElementById('modal')) closeModal(); }
+
+async function submitTx() {
+  const name = document.getElementById('m-name').value.trim();
+  const amount = parseFloat(document.getElementById('m-amount').value);
+  const date = document.getElementById('m-date').value;
+  const category = document.getElementById('m-cat').value;
+  const note = document.getElementById('m-note').value.trim();
+
+  if (!name) { document.getElementById('m-name').focus(); return; }
+  if (!amount || amount <= 0) { document.getElementById('m-amount').focus(); return; }
+
+  const btn = document.getElementById('confirm-btn');
+  btn.textContent = '儲存中…';
+  btn.disabled = true;
+
+  const { data, error } = await db.from('transactions').insert([
+    { type: txType, name, amount, date, category, note }
+  ]).select();
+
+  btn.disabled = false;
+  setType(txType);
+
+  if (error) { showToast('❌ 儲存失敗，請再試一次'); return; }
+
+  allTxs.unshift(data[0]);
+  closeModal();
+  document.getElementById('m-name').value = '';
+  document.getElementById('m-amount').value = '';
+  document.getElementById('m-note').value = '';
+
+  // 切換到當月
+  const d = new Date(date + 'T00:00:00');
+  currentYear = d.getFullYear();
+  currentMonth = d.getMonth() + 1;
+  updateMonthDisplay();
+  renderList();
+  showToast('✓ 已新增');
+}
+
+async function deleteTx(id) {
+  if (!confirm('確定要刪除這筆記錄嗎？')) return;
+  const { error } = await db.from('transactions').delete().eq('id', id);
+  if (error) { showToast('❌ 刪除失敗'); return; }
+  allTxs = allTxs.filter(t => t.id !== id);
+  renderList();
+  showToast('已刪除');
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2000);
+}
+
+init();
+</script>
+</body>
+</html>
